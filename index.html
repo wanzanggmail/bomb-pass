@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a0f0a" />
+  <title>폭탄 돌리기</title>
+  <style>
+    :root {
+      --bg: #1a0f0a;
+      --paper: #f4e4c1;
+      --gold: #ffba08;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: radial-gradient(ellipse at 50% 20%, #3d2218 0%, var(--bg) 55%);
+      color: var(--paper);
+      font-family: "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body.shake {
+      animation: shake 0.7s ease-out;
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translate(0, 0); }
+      10% { transform: translate(-12px, 6px) rotate(-1deg); }
+      20% { transform: translate(14px, -8px) rotate(1deg); }
+      30% { transform: translate(-10px, -4px); }
+      40% { transform: translate(12px, 8px); }
+      50% { transform: translate(-8px, 4px); }
+      60% { transform: translate(8px, -6px); }
+      70% { transform: translate(-6px, 2px); }
+      80% { transform: translate(4px, -2px); }
+    }
+
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      overflow-y: auto;
+      padding: 24px 20px 32px;
+      padding-top: max(64px, calc(env(safe-area-inset-top) + 52px));
+      padding-bottom: max(24px, env(safe-area-inset-bottom));
+    }
+
+    .screen.active { display: flex; }
+
+    #playing, #boom, #winner {
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .top-bar {
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      right: 16px;
+      left: 16px;
+      display: flex;
+      justify-content: flex-end;
+      z-index: 5;
+    }
+
+    .sound-toggle {
+      min-width: 88px;
+      min-height: 48px;
+      padding: 8px 16px;
+      border: 2px solid rgba(244, 228, 193, 0.45);
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.35);
+      color: var(--paper);
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    h1 {
+      font-size: clamp(1.6rem, 5vw, 2.4rem);
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+      text-shadow: 0 2px 0 #000;
+    }
+
+    .subtitle {
+      opacity: 0.75;
+      margin-bottom: 18px;
+      font-size: 0.95rem;
+      text-align: center;
+    }
+
+    .label {
+      font-size: 0.85rem;
+      font-weight: 700;
+      opacity: 0.8;
+      margin-bottom: 8px;
+    }
+
+    .duration, .counts {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+
+    .duration button, .counts button {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 2px solid transparent;
+      background: rgba(0, 0, 0, 0.35);
+      color: var(--paper);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .duration button.selected, .counts button.selected {
+      border-color: var(--gold);
+      background: rgba(255, 186, 8, 0.18);
+    }
+
+    .name-list {
+      width: min(360px, 92vw);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    .name-list input {
+      min-height: 48px;
+      padding: 10px 14px;
+      font-size: 1.1rem;
+      border-radius: 10px;
+      border: 2px solid rgba(244, 228, 193, 0.3);
+      background: rgba(0, 0, 0, 0.35);
+      color: var(--paper);
+      outline: none;
+    }
+
+    .name-list input:focus {
+      border-color: var(--gold);
+    }
+
+    .btn-primary {
+      min-width: min(280px, 86vw);
+      min-height: 72px;
+      border: none;
+      border-radius: 16px;
+      background: linear-gradient(#f48c06, #dc2f02);
+      color: #fff;
+      font-size: clamp(1.6rem, 6vw, 2.4rem);
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      cursor: pointer;
+      box-shadow: 0 8px 0 #9d0208;
+    }
+
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(4px);
+      box-shadow: 0 4px 0 #9d0208;
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .btn-pass {
+      background: linear-gradient(#6a994e, #386641);
+      box-shadow: 0 8px 0 #1b4332;
+      margin-top: 20px;
+    }
+
+    .btn-pass:active:not(:disabled) {
+      box-shadow: 0 4px 0 #1b4332;
+    }
+
+    .turn-label {
+      font-size: 0.95rem;
+      opacity: 0.75;
+      margin-bottom: 4px;
+    }
+
+    .player-name {
+      font-size: clamp(2rem, 8vw, 3.2rem);
+      font-weight: 900;
+      color: var(--gold);
+      text-shadow: 0 3px 0 #000;
+      margin-bottom: 12px;
+      text-align: center;
+    }
+
+    .topic {
+      font-size: clamp(1.4rem, 5.5vw, 2.2rem);
+      font-weight: 900;
+      text-align: center;
+      line-height: 1.25;
+      max-width: 16ch;
+      margin-bottom: 8px;
+      text-shadow: 0 3px 0 #000;
+    }
+
+    .topic.pop {
+      animation: pop 0.28s ease-out;
+    }
+
+    @keyframes pop {
+      0% { transform: scale(0.85); opacity: 0.4; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .status {
+      font-size: 1rem;
+      opacity: 0.8;
+      margin-bottom: 16px;
+    }
+
+    .bomb-wrap {
+      position: relative;
+      width: min(240px, 70vw);
+      height: min(240px, 38vh);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bomb-wrap.jitter {
+      animation: jitter 0.42s infinite;
+    }
+
+    @keyframes jitter {
+      0%, 100% { transform: translate(0, 0) rotate(0); }
+      25% { transform: translate(2px, -2px) rotate(-0.8deg); }
+      75% { transform: translate(-2px, 2px) rotate(0.8deg); }
+    }
+
+    .bobomb-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      filter: drop-shadow(0 10px 0 rgba(0, 0, 0, 0.45));
+    }
+
+    .fuse {
+      position: absolute;
+      top: 6%;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      margin-left: -5px;
+      background: none;
+      overflow: visible;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .spark {
+      position: absolute;
+      top: -8px;
+      left: 50%;
+      width: 22px;
+      height: 22px;
+      margin-left: -11px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fff 0%, #ffba08 40%, #e85d04 70%, transparent 75%);
+      filter: drop-shadow(0 0 10px #ffba08);
+      animation: sparkle 0.12s infinite alternate;
+    }
+
+    @keyframes sparkle {
+      from { transform: scale(0.85); }
+      to { transform: scale(1.2); }
+    }
+
+    .boom-title {
+      font-size: clamp(3.2rem, 16vw, 6rem);
+      font-weight: 900;
+      color: var(--gold);
+      text-shadow: 0 0 24px #d00000, 0 6px 0 #6a0404;
+      z-index: 2;
+      animation: pop 0.45s cubic-bezier(0.2, 1.4, 0.3, 1);
+    }
+
+    .loser, .remain {
+      z-index: 2;
+      margin-top: 8px;
+      font-size: clamp(1.1rem, 4vw, 1.5rem);
+      font-weight: 800;
+      text-align: center;
+      max-width: 18ch;
+    }
+
+    .remain {
+      opacity: 0.85;
+      font-weight: 700;
+      font-size: 1rem;
+    }
+
+    .roster {
+      font-size: 0.95rem;
+      opacity: 0.75;
+      margin-bottom: 10px;
+      text-align: center;
+      max-width: 22ch;
+    }
+
+    .winner-name {
+      font-size: clamp(2.2rem, 10vw, 4.6rem);
+      font-weight: 900;
+      color: var(--gold);
+      text-align: center;
+      line-height: 1.2;
+      max-width: 92vw;
+      text-shadow: 0 4px 0 #000, 0 0 28px rgba(255, 186, 8, 0.45);
+      z-index: 2;
+      animation: pop 0.45s cubic-bezier(0.2, 1.4, 0.3, 1);
+    }
+
+    #fireworks {
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      z-index: 1;
+    }
+
+    .fw-spark {
+      position: absolute;
+      border-radius: 50%;
+      animation: fwFly var(--dur, 0.9s) ease-out forwards;
+    }
+
+    @keyframes fwFly {
+      0% { transform: translate(0, 0) scale(1); opacity: 1; }
+      70% { opacity: 1; }
+      100% { transform: translate(var(--dx), var(--dy)) scale(0.15); opacity: 0; }
+    }
+
+    #particles {
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    .particle {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      animation: fly 0.9s ease-out forwards;
+    }
+
+    @keyframes fly {
+      to { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; }
+    }
+
+    .replay {
+      margin-top: 36px;
+      z-index: 2;
+    }
+
+    .rules {
+      width: min(420px, 92vw);
+      margin: 8px 0 28px;
+      padding-left: 1.3em;
+      font-size: clamp(1rem, 3.4vw, 1.15rem);
+      line-height: 1.55;
+    }
+
+    .rules li {
+      margin-bottom: 14px;
+    }
+
+    .player-name.pop {
+      animation: pop 0.28s ease-out;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <button id="soundBtn" class="sound-toggle" type="button" aria-pressed="true">소리 ON</button>
+  </div>
+
+  <section id="rules" class="screen active">
+    <h1>폭탄 돌리기</h1>
+    <p class="subtitle">시작하기 전에 규칙을 확인하세요</p>
+    <ol class="rules">
+      <li>인원과 이름을 정한 뒤 시작합니다. 순서는 매번 무작위로 정해집니다.</li>
+      <li>한 게임이 끝날 때까지 주제는 바뀌지 않습니다.</li>
+      <li>자기 차례에 주제에 맞는 단어를 말하고, 물건을 넘긴 뒤 <strong>패스</strong>를 누릅니다.</li>
+      <li>언제 터질지는 화면에 보이지 않습니다. 터진 사람은 명단에서 빠지고, 남은 사람끼리 다음 게임을 합니다.</li>
+      <li>마지막 게임에서 끝까지 폭탄이 터지지 않은 사람의 이름이 화면 가운데에 나옵니다.</li>
+    </ol>
+    <button id="rulesBtn" class="btn-primary" type="button">확인</button>
+  </section>
+
+  <section id="idle" class="screen">
+    <h1>폭탄 돌리기</h1>
+    <p class="subtitle">인원과 이름을 정한 뒤 시작하세요</p>
+
+    <p class="label">시간 범위</p>
+    <div class="duration" role="group" aria-label="시간 범위">
+      <button type="button" data-range="short">짧게 15–25초</button>
+      <button type="button" data-range="normal" class="selected">보통 20–40초</button>
+      <button type="button" data-range="long">길게 30–50초</button>
+    </div>
+
+    <p class="label">인원</p>
+    <div id="countBtns" class="counts" role="group" aria-label="인원 수"></div>
+    <div id="nameList" class="name-list"></div>
+    <button id="startBtn" class="btn-primary" type="button" disabled>START</button>
+  </section>
+
+  <section id="playing" class="screen">
+    <p class="turn-label">지금 차례</p>
+    <p id="playerName" class="player-name"></p>
+    <p id="topic" class="topic"></p>
+    <p id="roster" class="roster"></p>
+    <p class="status">주제에 맞는 단어를 말한 뒤 패스</p>
+    <div id="bombWrap" class="bomb-wrap">
+      <img class="bobomb-img" src="bobomb.png?v=2" alt="폭탄병" />
+      <div id="fuse" class="fuse" aria-hidden="true">
+        <div class="spark"></div>
+      </div>
+    </div>
+    <button id="passBtn" class="btn-primary btn-pass" type="button">패스</button>
+  </section>
+
+  <section id="boom" class="screen">
+    <div id="particles"></div>
+    <p class="boom-title">BOOM!</p>
+    <p id="loser" class="loser"></p>
+    <p id="remain" class="remain"></p>
+    <button id="nextBtn" class="btn-primary replay" type="button">다음 게임</button>
+  </section>
+
+  <section id="winner" class="screen">
+    <div id="fireworks"></div>
+    <p id="winnerName" class="winner-name"></p>
+    <button id="againBtn" class="btn-primary replay" type="button">다시 하기</button>
+  </section>
+
+  <script>
+    const TOPICS = [
+      "거실에 있는 물건", "두 글자 단어", "냉장고 속 음식", "동물 이름",
+      "책 종류", "빨간색 물건", "탈것(교통수단)", "마트에서 파는 것",
+      "세 글자 단어", "둥근 물건", "여름에 쓰는 물건", "운동 종목",
+      "가전제품", "나라 이름", "과자/디저트", "주방 용품",
+      "노래 제목", "과일/채소", "욕실에 있는 물건", "옷/패션 잡화",
+      "영화/애니메이션", "학용품", "차가운 것", "뜨거운 것",
+      "직업 종류", "네 글자 단어", "소리 나는 물건", "플라스틱 물건",
+      "주말에 하는 일", "나무로 만든 물건"
+    ];
+
+    const RANGES = {
+      short: [15, 25],
+      normal: [20, 40],
+      long: [30, 50]
+    };
+
+    const MIN_PLAYERS = 2;
+    const MAX_PLAYERS = 8;
+    const STORAGE_KEY = "bomb-pass-settings";
+
+    const screens = {
+      rules: document.getElementById("rules"),
+      idle: document.getElementById("idle"),
+      playing: document.getElementById("playing"),
+      boom: document.getElementById("boom"),
+      winner: document.getElementById("winner")
+    };
+
+    const topicEl = document.getElementById("topic");
+    const playerNameEl = document.getElementById("playerName");
+    const loserEl = document.getElementById("loser");
+    const remainEl = document.getElementById("remain");
+    const rosterEl = document.getElementById("roster");
+    const winnerNameEl = document.getElementById("winnerName");
+    const fireworksEl = document.getElementById("fireworks");
+    const fuseEl = document.getElementById("fuse");
+    const bombWrap = document.getElementById("bombWrap");
+    const soundBtn = document.getElementById("soundBtn");
+    const particlesEl = document.getElementById("particles");
+    const startBtn = document.getElementById("startBtn");
+    const countBtns = document.getElementById("countBtns");
+    const nameList = document.getElementById("nameList");
+
+    let soundOn = true;
+    let durationKey = "normal";
+    let playerCount = 4;
+    let savedNames = [];
+    let players = [];
+    let currentIndex = 0;
+    let deck = [];
+    let lastTopic = null;
+    let rafId = 0;
+    let tickTimer = 0;
+    let audioCtx = null;
+    let wakeLock = null;
+    let ended = false;
+    let fuseH = 56;
+    let fireworkTimer = 0;
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (typeof data.soundOn === "boolean") soundOn = data.soundOn;
+        if (data.durationKey && RANGES[data.durationKey]) durationKey = data.durationKey;
+        if (Number.isInteger(data.playerCount) && data.playerCount >= MIN_PLAYERS && data.playerCount <= MAX_PLAYERS) {
+          playerCount = data.playerCount;
+        }
+        if (Array.isArray(data.names)) savedNames = data.names.map((n) => String(n));
+      } catch (_) { /* ignore */ }
+    }
+
+    function collectNamesFromInputs() {
+      return [...nameList.querySelectorAll("input")].map((el) => el.value);
+    }
+
+    function saveSettings() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        soundOn,
+        durationKey,
+        playerCount,
+        names: collectNamesFromInputs()
+      }));
+    }
+
+    function applySettingsUI() {
+      soundBtn.textContent = soundOn ? "소리 ON" : "소리 OFF";
+      soundBtn.setAttribute("aria-pressed", String(soundOn));
+      document.querySelectorAll(".duration button").forEach((btn) => {
+        btn.classList.toggle("selected", btn.dataset.range === durationKey);
+      });
+      countBtns.querySelectorAll("button").forEach((btn) => {
+        btn.classList.toggle("selected", Number(btn.dataset.count) === playerCount);
+      });
+    }
+
+    function currentNames() {
+      return [...nameList.querySelectorAll("input")].map((el) => el.value.trim());
+    }
+
+    function updateStartEnabled() {
+      const names = currentNames();
+      startBtn.disabled = names.length !== playerCount || names.some((n) => !n);
+    }
+
+    function renderNameInputs() {
+      const prev = collectNamesFromInputs();
+      const merged = [];
+      for (let i = 0; i < playerCount; i++) {
+        merged.push(prev[i] ?? savedNames[i] ?? "");
+      }
+      nameList.innerHTML = "";
+      for (let i = 0; i < playerCount; i++) {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.maxLength = 12;
+        input.autocomplete = "off";
+        input.placeholder = (i + 1) + "번 이름";
+        input.setAttribute("aria-label", (i + 1) + "번 플레이어 이름");
+        input.value = merged[i];
+        input.addEventListener("input", () => {
+          updateStartEnabled();
+          saveSettings();
+        });
+        nameList.appendChild(input);
+      }
+      updateStartEnabled();
+    }
+
+    function renderCountButtons() {
+      countBtns.innerHTML = "";
+      for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.count = String(n);
+        btn.textContent = n + "명";
+        btn.addEventListener("click", () => {
+          playerCount = n;
+          savedNames = collectNamesFromInputs();
+          applySettingsUI();
+          renderNameInputs();
+          saveSettings();
+        });
+        countBtns.appendChild(btn);
+      }
+    }
+
+    function show(name) {
+      Object.values(screens).forEach((el) => el.classList.remove("active"));
+      screens[name].classList.add("active");
+    }
+
+    function shuffle(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function refillDeck() {
+      deck = shuffle(TOPICS);
+      if (lastTopic && deck.length > 1 && deck[deck.length - 1] === lastTopic) {
+        const swapWith = Math.floor(Math.random() * (deck.length - 1));
+        [deck[swapWith], deck[deck.length - 1]] = [deck[deck.length - 1], deck[swapWith]];
+      }
+    }
+
+    function drawTopic() {
+      if (deck.length === 0) refillDeck();
+      const topic = deck.pop();
+      lastTopic = topic;
+      return topic;
+    }
+
+    function setTopic(text) {
+      topicEl.textContent = text;
+      topicEl.classList.remove("pop");
+      void topicEl.offsetWidth;
+      topicEl.classList.add("pop");
+    }
+
+    function showCurrentPlayer() {
+      playerNameEl.textContent = players[currentIndex];
+      playerNameEl.classList.remove("pop");
+      void playerNameEl.offsetWidth;
+      playerNameEl.classList.add("pop");
+    }
+
+    function updateRoster() {
+      rosterEl.textContent = "남은 사람: " + players.join(", ");
+    }
+
+    function subjectParticle(name) {
+      const ch = name[name.length - 1];
+      if (!ch) return "이";
+      const code = ch.charCodeAt(0);
+      if (code < 0xac00 || code > 0xd7a3) return "이";
+      return (code - 0xac00) % 28 === 0 ? "가" : "이";
+    }
+
+    function victoryText(name) {
+      return name + subjectParticle(name) + " 승리!";
+    }
+
+    function burstFirework(xPct, yPct) {
+      const colors = ["#ffba08", "#ff006e", "#8338ec", "#3a86ff", "#06d6a0", "#fff", "#fb5607"];
+      const count = 20 + Math.floor(Math.random() * 8);
+      for (let i = 0; i < count; i++) {
+        const spark = document.createElement("div");
+        spark.className = "fw-spark";
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.25;
+        const dist = 50 + Math.random() * 140;
+        spark.style.left = xPct + "%";
+        spark.style.top = yPct + "%";
+        spark.style.background = colors[i % colors.length];
+        spark.style.setProperty("--dx", Math.cos(angle) * dist + "px");
+        spark.style.setProperty("--dy", Math.sin(angle) * dist + "px");
+        spark.style.setProperty("--dur", 0.75 + Math.random() * 0.45 + "s");
+        spark.style.width = spark.style.height = 5 + Math.random() * 8 + "px";
+        fireworksEl.appendChild(spark);
+        setTimeout(() => spark.remove(), 1400);
+      }
+    }
+
+    function startFireworks() {
+      stopFireworks();
+      fireworksEl.innerHTML = "";
+      const origins = [
+        [8, 10], [50, 6], [92, 10],
+        [6, 50], [94, 50],
+        [8, 88], [50, 92], [92, 88],
+        [22, 22], [78, 22], [22, 78], [78, 78]
+      ];
+      origins.forEach((origin, i) => {
+        setTimeout(() => {
+          if (screens.winner.classList.contains("active")) burstFirework(origin[0], origin[1]);
+        }, i * 70);
+      });
+      const loop = () => {
+        if (!screens.winner.classList.contains("active")) return;
+        const origin = origins[Math.floor(Math.random() * origins.length)];
+        burstFirework(origin[0] + (Math.random() * 8 - 4), origin[1] + (Math.random() * 8 - 4));
+        fireworkTimer = setTimeout(loop, 200 + Math.random() * 220);
+      };
+      fireworkTimer = setTimeout(loop, 500);
+    }
+
+    function stopFireworks() {
+      clearTimeout(fireworkTimer);
+      fireworksEl.innerHTML = "";
+    }
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new Ctx();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playTick() {
+      if (!soundOn) return;
+      const ctx = ensureAudio();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.05);
+    }
+
+    function playBoom() {
+      if (!soundOn) return;
+      const ctx = ensureAudio();
+      const now = ctx.currentTime;
+      const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.5, now);
+      noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(1200, now);
+      filter.frequency.exponentialRampToValueAtTime(80, now + 0.4);
+      noise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(ctx.destination);
+      noise.start(now);
+
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(180, now);
+      osc.frequency.exponentialRampToValueAtTime(40, now + 0.4);
+      og.gain.setValueAtTime(0.35, now);
+      og.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+      osc.connect(og);
+      og.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.42);
+    }
+
+    function scheduleTicks() {
+      const loop = () => {
+        if (ended) return;
+        playTick();
+        tickTimer = setTimeout(loop, 380 + Math.random() * 420);
+      };
+      loop();
+    }
+
+    async function requestWake() {
+      try {
+        if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen");
+      } catch (_) { /* unsupported or denied */ }
+    }
+
+    async function releaseWake() {
+      try {
+        await wakeLock?.release();
+      } catch (_) { /* ignore */ }
+      wakeLock = null;
+    }
+
+    function spawnParticles() {
+      particlesEl.innerHTML = "";
+      const colors = ["#ffba08", "#e85d04", "#dc2f02", "#fff", "#faa307"];
+      for (let i = 0; i < 48; i++) {
+        const p = document.createElement("div");
+        p.className = "particle";
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 80 + Math.random() * 220;
+        p.style.left = "50%";
+        p.style.top = "42%";
+        p.style.background = colors[i % colors.length];
+        p.style.setProperty("--dx", Math.cos(angle) * dist + "px");
+        p.style.setProperty("--dy", Math.sin(angle) * dist + "px");
+        p.style.width = p.style.height = 6 + Math.random() * 10 + "px";
+        particlesEl.appendChild(p);
+      }
+    }
+
+    function explode() {
+      if (ended) return;
+      ended = true;
+      clearTimeout(tickTimer);
+      cancelAnimationFrame(rafId);
+      playBoom();
+      if (navigator.vibrate) navigator.vibrate([180, 80, 220]);
+      document.body.classList.remove("shake");
+      void document.body.offsetWidth;
+      document.body.classList.add("shake");
+      spawnParticles();
+      const out = players[currentIndex];
+      players = players.filter((_, i) => i !== currentIndex);
+      if (players.length === 1) {
+        winnerNameEl.textContent = victoryText(players[0]);
+        show("winner");
+        startFireworks();
+      } else {
+        loserEl.textContent = out + " 명단에서 빠짐";
+        remainEl.textContent = "남은 사람: " + players.join(", ");
+        show("boom");
+      }
+      releaseWake();
+      setTimeout(() => document.body.classList.remove("shake"), 800);
+    }
+
+    function passTurn() {
+      if (ended) return;
+      currentIndex = (currentIndex + 1) % players.length;
+      showCurrentPlayer();
+    }
+
+    function startRound() {
+      if (players.length < 2) return;
+      ended = false;
+      players = shuffle(players);
+      currentIndex = 0;
+      ensureAudio();
+      const [minS, maxS] = RANGES[durationKey];
+      const duration = (minS + Math.random() * (maxS - minS)) * 1000;
+      showCurrentPlayer();
+      updateRoster();
+      setTopic(drawTopic());
+      fuseH = 48 + Math.random() * 16;
+      fuseEl.style.setProperty("--fuse-h", fuseH + "px");
+      bombWrap.classList.add("jitter");
+      show("playing");
+      requestWake();
+      const start = performance.now();
+      scheduleTicks();
+
+      const tick = (now) => {
+        if (ended) return;
+        if (now - start >= duration) {
+          explode();
+          return;
+        }
+        fuseH += (Math.random() - 0.5) * 1.4;
+        if (fuseH < 42) fuseH = 42 + Math.random() * 8;
+        if (fuseH > 68) fuseH = 68 - Math.random() * 8;
+        fuseEl.style.setProperty("--fuse-h", fuseH + "px");
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function startMatch() {
+      const names = currentNames();
+      if (names.length !== playerCount || names.some((n) => !n)) return;
+      players = names.slice();
+      startRound();
+    }
+
+    function goIdle() {
+      ended = true;
+      clearTimeout(tickTimer);
+      cancelAnimationFrame(rafId);
+      bombWrap.classList.remove("jitter");
+      particlesEl.innerHTML = "";
+      stopFireworks();
+      show("idle");
+    }
+
+    document.getElementById("rulesBtn").addEventListener("click", () => show("idle"));
+    startBtn.addEventListener("click", startMatch);
+    document.getElementById("passBtn").addEventListener("click", passTurn);
+    document.getElementById("nextBtn").addEventListener("click", startRound);
+    document.getElementById("againBtn").addEventListener("click", goIdle);
+
+    soundBtn.addEventListener("click", () => {
+      soundOn = !soundOn;
+      if (soundOn) ensureAudio();
+      applySettingsUI();
+      saveSettings();
+    });
+
+    document.querySelectorAll(".duration button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        durationKey = btn.dataset.range;
+        applySettingsUI();
+        saveSettings();
+      });
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && screens.playing.classList.contains("active")) {
+        requestWake();
+      }
+    });
+
+    loadSettings();
+    renderCountButtons();
+    renderNameInputs();
+    applySettingsUI();
+    refillDeck();
+  </script>
+</body>
+</html>
