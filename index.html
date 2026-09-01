@@ -521,6 +521,7 @@
       </div>
       <button id="joinRoomBtn" class="btn-secondary" type="button">참가하기</button>
       <p id="onlineError" class="net-hint"></p>
+      <p class="net-hint">카카오톡 안 브라우저에서는 연결이 끊길 수 있어요. Chrome이나 Safari로 열어 주세요.</p>
     </div>
   </section>
 
@@ -587,6 +588,32 @@
     const MIN_PLAYERS = 2;
     const MAX_PLAYERS = 8;
     const STORAGE_KEY = "bomb-pass-settings";
+    const HOST_PREFIX = "bpwanzang";
+    const PEER_OPTS = {
+      debug: 0,
+      config: {
+        iceServers: [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:19302" },
+          { urls: "stun:openrelay.metered.ca:80" },
+          {
+            urls: "turn:openrelay.metered.ca:80",
+            username: "openrelayproject",
+            credential: "openrelayproject"
+          },
+          {
+            urls: "turn:openrelay.metered.ca:443",
+            username: "openrelayproject",
+            credential: "openrelayproject"
+          },
+          {
+            urls: "turn:openrelay.metered.ca:443?transport=tcp",
+            username: "openrelayproject",
+            credential: "openrelayproject"
+          }
+        ]
+      }
+    };
 
     const screens = {
       rules: document.getElementById("rules"),
@@ -646,6 +673,10 @@
     let connections = [];
     let lobbyMembers = [];
     let playerIds = [];
+    let heartbeatTimer = 0;
+    let reconnectTimer = 0;
+    let guestRetry = 0;
+    let ignoreHostClose = false;
 
     function loadSettings() {
       try {
@@ -969,6 +1000,8 @@
         applyBoom(msg);
       } else if (msg.type === "winner") {
         applyWinner(msg);
+      } else if (msg.type === "ping") {
+        sendToHost({ type: "pong" });
       } else if (msg.type === "error") {
         setOnlineError(msg.text);
       } else if (msg.type === "kicked") {
@@ -982,14 +1015,10 @@
       const msg = parseMsg(raw);
       if (!msg) return;
       if (msg.type === "join") {
-        const name = String(msg.name || "").trim();
+        const name = uniqueMemberName(String(msg.name || "").trim(), conn.peer);
         if (!name) return;
-        if (lobbyMembers.length >= MAX_PLAYERS) {
+        if (lobbyMembers.length >= MAX_PLAYERS && !lobbyMembers.some((m) => m.id === conn.peer)) {
           conn.send({ type: "error", text: "방이 가득 찼습니다" });
-          return;
-        }
-        if (lobbyMembers.some((m) => m.name === name)) {
-          conn.send({ type: "error", text: "같은 이름이 이미 있습니다" });
           return;
         }
         const existing = lobbyMembers.find((m) => m.id === conn.peer);
@@ -997,6 +1026,8 @@
         else lobbyMembers.push({ id: conn.peer, name, conn });
         renderLobby();
         broadcast(lobbyPayload());
+      } else if (msg.type === "pong") {
+        return;
       } else if (msg.type === "pass") {
         if (!screens.playing.classList.contains("active") || ended) return;
         if (playerIds[currentIndex] !== conn.peer) return;
@@ -1008,19 +1039,57 @@
       }
     }
 
+    function uniqueMemberName(name, peerId) {
+      if (!name) return "";
+      let n = name;
+      let i = 2;
+      while (lobbyMembers.some((m) => m.name === n && m.id !== peerId)) {
+        n = name + i;
+        i++;
+      }
+      return n;
+    }
+
+    function hostPeerId(code) {
+      return HOST_PREFIX + String(code || "").toUpperCase();
+    }
+
+    function stopHeartbeat() {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = 0;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = 0;
+    }
+
+    function startHeartbeat() {
+      stopHeartbeat();
+      heartbeatTimer = setInterval(() => {
+        if (!netMode || !isHost) return;
+        broadcast({ type: "ping" });
+      }, 4000);
+    }
+
     function wireConnection(conn) {
+      if (connections.includes(conn)) return;
+      connections.push(conn);
       conn.on("data", (raw) => handleGuestMessage(conn, raw));
       conn.on("close", () => {
         connections = connections.filter((c) => c !== conn);
-        lobbyMembers = lobbyMembers.filter((m) => m.id !== conn.peer);
-        if (netMode && isHost && screens.lobby.classList.contains("active")) {
-          renderLobby();
-          broadcast(lobbyPayload());
-        }
+        setTimeout(() => {
+          if (!netMode || !isHost) return;
+          if (connections.some((c) => c.peer === conn.peer && c.open)) return;
+          lobbyMembers = lobbyMembers.filter((m) => m.id !== conn.peer);
+          if (screens.lobby.classList.contains("active")) {
+            renderLobby();
+            broadcast(lobbyPayload());
+          }
+        }, 8000);
       });
+      conn.on("error", () => { /* guest retries */ });
     }
 
     function destroyPeer() {
+      stopHeartbeat();
       connections.forEach((c) => { try { c.close(); } catch (_) { /* ignore */ } });
       connections = [];
       if (hostConn) { try { hostConn.close(); } catch (_) { /* ignore */ } }
@@ -1038,18 +1107,58 @@
       lobbyMembers = [];
       playerIds = [];
       roomCode = "";
+      guestRetry = 0;
       history.replaceState(null, "", location.pathname + location.search);
       show("idle");
     }
 
-    function returnToLobby() {
-      stopRoundClock();
-      stopFireworks();
-      particlesEl.innerHTML = "";
-      nextBtn.textContent = "다음 게임";
-      show("lobby");
-      renderLobby();
-      if (isHost) broadcast(lobbyPayload());
+    function connectToHost(code) {
+      if (!peer || isHost) return;
+      ignoreHostClose = true;
+      try {
+        if (hostConn) hostConn.close();
+      } catch (_) { /* ignore */ }
+      ignoreHostClose = false;
+      hostConn = peer.connect(hostPeerId(code), { reliable: true, serialization: "json" });
+      hostConn.on("open", () => {
+        guestRetry = 0;
+        setOnlineError("");
+        lobbyStatus.textContent = "방장이 시작하기를 기다리는 중";
+        hostConn.send({ type: "join", name: myName });
+      });
+      hostConn.on("data", handleHostMessage);
+      hostConn.on("close", () => {
+        if (ignoreHostClose || !netMode || isHost) return;
+        scheduleGuestReconnect();
+      });
+      hostConn.on("error", () => {
+        if (ignoreHostClose || !netMode || isHost) return;
+        scheduleGuestReconnect();
+      });
+    }
+
+    function scheduleGuestReconnect() {
+      if (!netMode || isHost || reconnectTimer) return;
+      guestRetry += 1;
+      if (guestRetry > 12) {
+        setOnlineError("연결이 반복해서 끊어집니다. 링크를 다시 열어 주세요");
+        leaveRoom();
+        setPlayMode("online");
+        return;
+      }
+      if (screens.lobby.classList.contains("active")) {
+        lobbyStatus.textContent = "다시 연결하는 중...";
+      } else {
+        setOnlineError("다시 연결하는 중...");
+      }
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = 0;
+        if (!netMode || isHost) return;
+        if (peer && peer.disconnected) {
+          try { peer.reconnect(); } catch (_) { /* ignore */ }
+        }
+        connectToHost(roomCode);
+      }, 800 + guestRetry * 400);
     }
 
     function createRoom() {
@@ -1067,28 +1176,39 @@
       roomCode = randomCode();
       netMode = true;
       isHost = true;
-      peer = new Peer("bombpass-" + roomCode);
+      peer = new Peer(hostPeerId(roomCode), PEER_OPTS);
       peer.on("open", (id) => {
         myId = id;
         lobbyMembers = [{ id: myId, name: myName, conn: null }];
         show("lobby");
         renderLobby();
+        startHeartbeat();
       });
       peer.on("connection", (conn) => {
-        connections.push(conn);
         wireConnection(conn);
         conn.on("open", () => conn.send(lobbyPayload()));
       });
+      peer.on("disconnected", () => {
+        if (!netMode || !isHost) return;
+        try { peer.reconnect(); } catch (_) { /* ignore */ }
+      });
       peer.on("error", (err) => {
-        if (err && err.type === "unavailable-id") {
-          setTimeout(createRoom, 0);
+        const type = err && err.type;
+        if (type === "unavailable-id" && !connections.length) {
+          setTimeout(createRoom, 50);
           return;
         }
-        setOnlineError("방을 만들지 못했습니다. 다시 시도해 주세요");
-        destroyPeer();
-        netMode = false;
-        isHost = false;
-        show("idle");
+        if (type === "disconnected" || type === "network" || type === "server-error") {
+          try { peer.reconnect(); } catch (_) { /* ignore */ }
+          return;
+        }
+        if (!lobbyMembers.length) {
+          setOnlineError("방을 만들지 못했습니다. 다시 시도해 주세요");
+          destroyPeer();
+          netMode = false;
+          isHost = false;
+          show("idle");
+        }
       });
     }
 
@@ -1112,28 +1232,38 @@
       roomCode = code;
       netMode = true;
       isHost = false;
-      peer = new Peer();
-      peer.on("open", (id) => {
-        myId = id;
-        hostConn = peer.connect("bombpass-" + code, { reliable: true });
-        hostConn.on("open", () => {
-          setOnlineError("");
-          hostConn.send({ type: "join", name: myName });
-        });
-        hostConn.on("data", handleHostMessage);
-        hostConn.on("close", () => {
-          if (netMode) {
-            leaveRoom();
-            setOnlineError("방 연결이 끊어졌습니다");
-          }
-        });
+      guestRetry = 0;
+      peer = new Peer(PEER_OPTS);
+      peer.on("open", () => {
+        myId = peer.id;
+        connectToHost(code);
       });
-      peer.on("error", () => {
-        setOnlineError("방을 찾지 못했습니다. 코드를 확인해 주세요");
-        destroyPeer();
-        netMode = false;
-        show("idle");
+      peer.on("disconnected", () => {
+        if (!netMode || isHost) return;
+        try { peer.reconnect(); } catch (_) { /* ignore */ }
       });
+      peer.on("error", (err) => {
+        const type = err && err.type;
+        if (type === "peer-unavailable") {
+          setOnlineError("방을 찾지 못했습니다. 방장이 대기실에 있는지 확인해 주세요");
+          destroyPeer();
+          netMode = false;
+          show("idle");
+          setPlayMode("online");
+          return;
+        }
+        scheduleGuestReconnect();
+      });
+    }
+
+    function returnToLobby() {
+      stopRoundClock();
+      stopFireworks();
+      particlesEl.innerHTML = "";
+      nextBtn.textContent = "다음 게임";
+      show("lobby");
+      renderLobby();
+      if (isHost) broadcast(lobbyPayload());
     }
 
     function setPlayMode(mode) {
