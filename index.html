@@ -566,7 +566,7 @@
     <button id="againBtn" class="btn-primary replay" type="button">다시 하기</button>
   </section>
 
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
   <script>
     const TOPICS = [
       "거실에 있는 물건", "두 글자 단어", "냉장고 속 음식", "동물 이름",
@@ -588,32 +588,10 @@
     const MIN_PLAYERS = 2;
     const MAX_PLAYERS = 8;
     const STORAGE_KEY = "bomb-pass-settings";
-    const HOST_PREFIX = "bpwanzang";
-    const PEER_OPTS = {
-      debug: 0,
-      config: {
-        iceServers: [
-          { urls: "stun:stun.l.google.com:19302" },
-          { urls: "stun:stun1.l.google.com:19302" },
-          { urls: "stun:openrelay.metered.ca:80" },
-          {
-            urls: "turn:openrelay.metered.ca:80",
-            username: "openrelayproject",
-            credential: "openrelayproject"
-          },
-          {
-            urls: "turn:openrelay.metered.ca:443",
-            username: "openrelayproject",
-            credential: "openrelayproject"
-          },
-          {
-            urls: "turn:openrelay.metered.ca:443?transport=tcp",
-            username: "openrelayproject",
-            credential: "openrelayproject"
-          }
-        ]
-      }
-    };
+    const MQTT_URLS = [
+      "wss://broker.emqx.io:8084/mqtt",
+      "wss://broker.hivemq.com:8884/mqtt"
+    ];
 
     const screens = {
       rules: document.getElementById("rules"),
@@ -668,15 +646,12 @@
     let myId = "";
     let myName = "";
     let roomCode = "";
-    let peer = null;
-    let hostConn = null;
-    let connections = [];
+    let mqttClient = null;
+    let mqttTopic = "";
+    let hostId = "";
     let lobbyMembers = [];
     let playerIds = [];
-    let heartbeatTimer = 0;
-    let reconnectTimer = 0;
-    let guestRetry = 0;
-    let ignoreHostClose = false;
+    let joinWaitTimer = 0;
 
     function loadSettings() {
       try {
@@ -848,14 +823,25 @@
       return raw && typeof raw === "object" ? raw : null;
     }
 
+    function roomTopic(code) {
+      return "bombpass/wanzang/" + String(code || "").toUpperCase();
+    }
+
+    function newClientId() {
+      return "bp" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    }
+
+    function publish(msg) {
+      if (!mqttClient || !mqttClient.connected || !mqttTopic) return;
+      mqttClient.publish(mqttTopic, JSON.stringify(Object.assign({ from: myId }, msg)));
+    }
+
     function sendToHost(msg) {
-      if (hostConn && hostConn.open) hostConn.send(msg);
+      publish(msg);
     }
 
     function broadcast(msg) {
-      connections.forEach((conn) => {
-        if (conn.open) conn.send(msg);
-      });
+      publish(msg);
     }
 
     function stopRoundClock() {
@@ -917,6 +903,7 @@
       return {
         type: "lobby",
         code: roomCode,
+        hostId: myId,
         members: lobbyMembers.map((m) => ({ id: m.id, name: m.name }))
       };
     }
@@ -924,6 +911,7 @@
     function playingPayload() {
       return {
         type: "playing",
+        hostId: myId,
         players: players.slice(),
         playerIds: playerIds.slice(),
         currentIndex,
@@ -986,9 +974,14 @@
     function handleHostMessage(raw) {
       const msg = parseMsg(raw);
       if (!msg) return;
+      if (hostId && msg.from && msg.from !== hostId && msg.type !== "lobby") return;
       if (msg.type === "lobby") {
+        hostId = msg.hostId || msg.from;
         roomCode = msg.code;
         lobbyMembers = msg.members;
+        clearTimeout(joinWaitTimer);
+        joinWaitTimer = 0;
+        setOnlineError("");
         stopRoundClock();
         stopFireworks();
         particlesEl.innerHTML = "";
@@ -1000,43 +993,50 @@
         applyBoom(msg);
       } else if (msg.type === "winner") {
         applyWinner(msg);
-      } else if (msg.type === "ping") {
-        sendToHost({ type: "pong" });
       } else if (msg.type === "error") {
         setOnlineError(msg.text);
-      } else if (msg.type === "kicked") {
-        leaveRoom();
-        setOnlineError("방에서 나갔습니다");
-        show("idle");
       }
     }
 
-    function handleGuestMessage(conn, raw) {
+    function handleGuestMessage(raw) {
       const msg = parseMsg(raw);
       if (!msg) return;
+      const from = msg.from;
+      if (!from) return;
       if (msg.type === "join") {
-        const name = uniqueMemberName(String(msg.name || "").trim(), conn.peer);
+        const name = uniqueMemberName(String(msg.name || "").trim(), from);
         if (!name) return;
-        if (lobbyMembers.length >= MAX_PLAYERS && !lobbyMembers.some((m) => m.id === conn.peer)) {
-          conn.send({ type: "error", text: "방이 가득 찼습니다" });
+        if (lobbyMembers.length >= MAX_PLAYERS && !lobbyMembers.some((m) => m.id === from)) {
+          publish({ type: "error", text: "방이 가득 찼습니다" });
           return;
         }
-        const existing = lobbyMembers.find((m) => m.id === conn.peer);
+        const existing = lobbyMembers.find((m) => m.id === from);
         if (existing) existing.name = name;
-        else lobbyMembers.push({ id: conn.peer, name, conn });
+        else lobbyMembers.push({ id: from, name });
         renderLobby();
         broadcast(lobbyPayload());
-      } else if (msg.type === "pong") {
-        return;
+      } else if (msg.type === "leave") {
+        lobbyMembers = lobbyMembers.filter((m) => m.id !== from);
+        if (screens.lobby.classList.contains("active")) {
+          renderLobby();
+          broadcast(lobbyPayload());
+        }
       } else if (msg.type === "pass") {
         if (!screens.playing.classList.contains("active") || ended) return;
-        if (playerIds[currentIndex] !== conn.peer) return;
+        if (playerIds[currentIndex] !== from) return;
         passTurnLocal();
       } else if (msg.type === "next") {
         if (screens.boom.classList.contains("active")) startRound();
       } else if (msg.type === "again") {
         returnToLobby();
       }
+    }
+
+    function onRoomMessage(raw) {
+      const msg = parseMsg(raw);
+      if (!msg || msg.from === myId) return;
+      if (isHost) handleGuestMessage(msg);
+      else handleHostMessage(msg);
     }
 
     function uniqueMemberName(name, peerId) {
@@ -1050,115 +1050,97 @@
       return n;
     }
 
-    function hostPeerId(code) {
-      return HOST_PREFIX + String(code || "").toUpperCase();
-    }
-
-    function stopHeartbeat() {
-      clearInterval(heartbeatTimer);
-      heartbeatTimer = 0;
-      clearTimeout(reconnectTimer);
-      reconnectTimer = 0;
-    }
-
-    function startHeartbeat() {
-      stopHeartbeat();
-      heartbeatTimer = setInterval(() => {
-        if (!netMode || !isHost) return;
-        broadcast({ type: "ping" });
-      }, 4000);
-    }
-
-    function wireConnection(conn) {
-      if (connections.includes(conn)) return;
-      connections.push(conn);
-      conn.on("data", (raw) => handleGuestMessage(conn, raw));
-      conn.on("close", () => {
-        connections = connections.filter((c) => c !== conn);
-        setTimeout(() => {
-          if (!netMode || !isHost) return;
-          if (connections.some((c) => c.peer === conn.peer && c.open)) return;
-          lobbyMembers = lobbyMembers.filter((m) => m.id !== conn.peer);
-          if (screens.lobby.classList.contains("active")) {
-            renderLobby();
-            broadcast(lobbyPayload());
-          }
-        }, 8000);
-      });
-      conn.on("error", () => { /* guest retries */ });
-    }
-
-    function destroyPeer() {
-      stopHeartbeat();
-      connections.forEach((c) => { try { c.close(); } catch (_) { /* ignore */ } });
-      connections = [];
-      if (hostConn) { try { hostConn.close(); } catch (_) { /* ignore */ } }
-      hostConn = null;
-      if (peer) { try { peer.destroy(); } catch (_) { /* ignore */ } }
-      peer = null;
+    function destroyMqtt() {
+      clearTimeout(joinWaitTimer);
+      joinWaitTimer = 0;
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (_) { /* ignore */ }
+        mqttClient = null;
+      }
+      mqttTopic = "";
     }
 
     function leaveRoom() {
+      if (netMode && mqttClient && mqttClient.connected) {
+        try { publish({ type: "leave" }); } catch (_) { /* ignore */ }
+      }
       stopRoundClock();
       stopFireworks();
-      destroyPeer();
+      destroyMqtt();
       netMode = false;
       isHost = false;
+      hostId = "";
       lobbyMembers = [];
       playerIds = [];
       roomCode = "";
-      guestRetry = 0;
       history.replaceState(null, "", location.pathname + location.search);
       show("idle");
     }
 
-    function connectToHost(code) {
-      if (!peer || isHost) return;
-      ignoreHostClose = true;
-      try {
-        if (hostConn) hostConn.close();
-      } catch (_) { /* ignore */ }
-      ignoreHostClose = false;
-      hostConn = peer.connect(hostPeerId(code), { reliable: true, serialization: "json" });
-      hostConn.on("open", () => {
-        guestRetry = 0;
-        setOnlineError("");
-        lobbyStatus.textContent = "방장이 시작하기를 기다리는 중";
-        hostConn.send({ type: "join", name: myName });
-      });
-      hostConn.on("data", handleHostMessage);
-      hostConn.on("close", () => {
-        if (ignoreHostClose || !netMode || isHost) return;
-        scheduleGuestReconnect();
-      });
-      hostConn.on("error", () => {
-        if (ignoreHostClose || !netMode || isHost) return;
-        scheduleGuestReconnect();
-      });
-    }
-
-    function scheduleGuestReconnect() {
-      if (!netMode || isHost || reconnectTimer) return;
-      guestRetry += 1;
-      if (guestRetry > 12) {
-        setOnlineError("연결이 반복해서 끊어집니다. 링크를 다시 열어 주세요");
-        leaveRoom();
-        setPlayMode("online");
+    function connectMqtt(onReady) {
+      destroyMqtt();
+      if (typeof mqtt === "undefined") {
+        setOnlineError("연결 라이브러리를 불러오지 못했습니다. 인터넷을 확인해 주세요");
+        netMode = false;
         return;
       }
-      if (screens.lobby.classList.contains("active")) {
-        lobbyStatus.textContent = "다시 연결하는 중...";
-      } else {
-        setOnlineError("다시 연결하는 중...");
-      }
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = 0;
-        if (!netMode || isHost) return;
-        if (peer && peer.disconnected) {
-          try { peer.reconnect(); } catch (_) { /* ignore */ }
+      mqttTopic = roomTopic(roomCode);
+      let urlIndex = 0;
+      let settled = false;
+
+      const tryNext = () => {
+        if (settled || !netMode) return;
+        if (urlIndex >= MQTT_URLS.length) {
+          setOnlineError("서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요");
+          netMode = false;
+          isHost = false;
+          show("idle");
+          setPlayMode("online");
+          return;
         }
-        connectToHost(roomCode);
-      }, 800 + guestRetry * 400);
+        const url = MQTT_URLS[urlIndex++];
+        setOnlineError("연결하는 중...");
+        const client = mqtt.connect(url, {
+          clientId: myId,
+          clean: true,
+          reconnectPeriod: 0,
+          connectTimeout: 7000,
+          keepalive: 30,
+          will: {
+            topic: mqttTopic,
+            payload: JSON.stringify({ type: "leave", from: myId }),
+            qos: 0,
+            retain: false
+          }
+        });
+        mqttClient = client;
+        const fail = () => {
+          if (settled || mqttClient !== client) return;
+          try { client.end(true); } catch (_) { /* ignore */ }
+          if (mqttClient === client) mqttClient = null;
+          tryNext();
+        };
+        client.on("connect", () => {
+          if (settled) return;
+          client.subscribe(mqttTopic, { qos: 0 }, (err) => {
+            if (err) {
+              fail();
+              return;
+            }
+            settled = true;
+            client.options.reconnectPeriod = 2500;
+            client.on("message", (_topic, buf) => {
+              try { onRoomMessage(buf.toString()); } catch (_) { /* ignore */ }
+            });
+            onReady();
+          });
+        });
+        client.on("error", fail);
+        client.on("offline", () => {
+          if (!settled) fail();
+        });
+      };
+      tryNext();
     }
 
     function createRoom() {
@@ -1167,48 +1149,19 @@
         setOnlineError("이름을 적어 주세요");
         return;
       }
-      setOnlineError("");
-      if (typeof Peer === "undefined") {
-        setOnlineError("연결 라이브러리를 불러오지 못했습니다. 인터넷을 확인해 주세요");
-        return;
-      }
-      destroyPeer();
+      myId = newClientId();
+      hostId = myId;
       roomCode = randomCode();
       netMode = true;
       isHost = true;
-      peer = new Peer(hostPeerId(roomCode), PEER_OPTS);
-      peer.on("open", (id) => {
-        myId = id;
-        lobbyMembers = [{ id: myId, name: myName, conn: null }];
-        show("lobby");
+      lobbyMembers = [{ id: myId, name: myName }];
+      show("lobby");
+      renderLobby();
+      lobbyStatus.textContent = "서버에 연결하는 중...";
+      connectMqtt(() => {
+        setOnlineError("");
         renderLobby();
-        startHeartbeat();
-      });
-      peer.on("connection", (conn) => {
-        wireConnection(conn);
-        conn.on("open", () => conn.send(lobbyPayload()));
-      });
-      peer.on("disconnected", () => {
-        if (!netMode || !isHost) return;
-        try { peer.reconnect(); } catch (_) { /* ignore */ }
-      });
-      peer.on("error", (err) => {
-        const type = err && err.type;
-        if (type === "unavailable-id" && !connections.length) {
-          setTimeout(createRoom, 50);
-          return;
-        }
-        if (type === "disconnected" || type === "network" || type === "server-error") {
-          try { peer.reconnect(); } catch (_) { /* ignore */ }
-          return;
-        }
-        if (!lobbyMembers.length) {
-          setOnlineError("방을 만들지 못했습니다. 다시 시도해 주세요");
-          destroyPeer();
-          netMode = false;
-          isHost = false;
-          show("idle");
-        }
+        broadcast(lobbyPayload());
       });
     }
 
@@ -1223,36 +1176,22 @@
         setOnlineError("방 코드 4자리를 입력해 주세요");
         return;
       }
-      setOnlineError("연결하는 중...");
-      if (typeof Peer === "undefined") {
-        setOnlineError("연결 라이브러리를 불러오지 못했습니다. 인터넷을 확인해 주세요");
-        return;
-      }
-      destroyPeer();
+      myId = newClientId();
+      hostId = "";
       roomCode = code;
       netMode = true;
       isHost = false;
-      guestRetry = 0;
-      peer = new Peer(PEER_OPTS);
-      peer.on("open", () => {
-        myId = peer.id;
-        connectToHost(code);
-      });
-      peer.on("disconnected", () => {
-        if (!netMode || isHost) return;
-        try { peer.reconnect(); } catch (_) { /* ignore */ }
-      });
-      peer.on("error", (err) => {
-        const type = err && err.type;
-        if (type === "peer-unavailable") {
+      setOnlineError("연결하는 중...");
+      connectMqtt(() => {
+        setOnlineError("방장을 찾는 중...");
+        publish({ type: "join", name: myName });
+        joinWaitTimer = setTimeout(() => {
+          if (screens.lobby.classList.contains("active") || screens.playing.classList.contains("active")) return;
           setOnlineError("방을 찾지 못했습니다. 방장이 대기실에 있는지 확인해 주세요");
-          destroyPeer();
-          netMode = false;
-          show("idle");
+          leaveRoom();
           setPlayMode("online");
-          return;
-        }
-        scheduleGuestReconnect();
+          document.getElementById("joinCode").value = code;
+        }, 8000);
       });
     }
 
