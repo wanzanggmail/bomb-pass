@@ -389,6 +389,82 @@
     .player-name.pop {
       animation: pop 0.28s ease-out;
     }
+
+    .modes {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .modes button {
+      min-height: 44px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background: rgba(0, 0, 0, 0.35);
+      color: var(--paper);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .modes button.selected {
+      border-color: var(--gold);
+      background: rgba(255, 186, 8, 0.18);
+    }
+
+    .hidden { display: none !important; }
+
+    .room-code {
+      font-size: clamp(2.4rem, 10vw, 3.6rem);
+      font-weight: 900;
+      letter-spacing: 0.28em;
+      color: var(--gold);
+      text-shadow: 0 3px 0 #000;
+      margin: 4px 0 12px;
+    }
+
+    .lobby-list {
+      width: min(360px, 92vw);
+      list-style: none;
+      margin: 0 0 16px;
+    }
+
+    .lobby-list li {
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 8px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.35);
+      font-weight: 700;
+    }
+
+    .btn-secondary {
+      min-width: min(280px, 86vw);
+      min-height: 52px;
+      margin-top: 12px;
+      border: 2px solid rgba(244, 228, 193, 0.35);
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.35);
+      color: var(--paper);
+      font-size: 1.05rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .net-hint {
+      font-size: 0.9rem;
+      opacity: 0.8;
+      text-align: center;
+      margin-bottom: 12px;
+      min-height: 1.2em;
+    }
+
+    #onlinePanel .name-list {
+      margin-bottom: 12px;
+    }
   </style>
 </head>
 <body>
@@ -405,13 +481,19 @@
       <li>자기 차례에 주제에 맞는 단어를 말하고, 물건을 넘긴 뒤 <strong>패스</strong>를 누릅니다.</li>
       <li>언제 터질지는 화면에 보이지 않습니다. 터진 사람은 명단에서 빠지고, 남은 사람끼리 다음 게임을 합니다.</li>
       <li>마지막 게임에서 끝까지 폭탄이 터지지 않은 사람의 이름이 화면 가운데에 나옵니다.</li>
+      <li>온라인에서는 방 코드를 공유해 각자 휴대폰으로 참가하고, 자기 차례에만 패스를 누릅니다.</li>
     </ol>
     <button id="rulesBtn" class="btn-primary" type="button">확인</button>
   </section>
 
   <section id="idle" class="screen">
     <h1>폭탄 돌리기</h1>
-    <p class="subtitle">인원과 이름을 정한 뒤 시작하세요</p>
+    <p id="idleSubtitle" class="subtitle">인원과 이름을 정한 뒤 시작하세요</p>
+
+    <div class="modes" role="group" aria-label="플레이 방식">
+      <button type="button" data-play="local" class="selected">한 화면</button>
+      <button type="button" data-play="online">온라인</button>
+    </div>
 
     <p class="label">시간 범위</p>
     <div class="duration" role="group" aria-label="시간 범위">
@@ -420,10 +502,38 @@
       <button type="button" data-range="long">길게 30–50초</button>
     </div>
 
-    <p class="label">인원</p>
-    <div id="countBtns" class="counts" role="group" aria-label="인원 수"></div>
-    <div id="nameList" class="name-list"></div>
-    <button id="startBtn" class="btn-primary" type="button" disabled>START</button>
+    <div id="localPanel">
+      <p class="label">인원</p>
+      <div id="countBtns" class="counts" role="group" aria-label="인원 수"></div>
+      <div id="nameList" class="name-list"></div>
+      <button id="startBtn" class="btn-primary" type="button" disabled>START</button>
+    </div>
+
+    <div id="onlinePanel" class="hidden">
+      <p class="label">내 이름</p>
+      <div class="name-list">
+        <input id="onlineName" type="text" maxlength="12" autocomplete="off" placeholder="이름" />
+      </div>
+      <button id="createRoomBtn" class="btn-primary" type="button">방 만들기</button>
+      <p class="label" style="margin-top: 20px;">또는 코드로 참가</p>
+      <div class="name-list">
+        <input id="joinCode" type="text" maxlength="4" autocomplete="off" placeholder="방 코드" style="text-transform: uppercase; letter-spacing: 0.2em; text-align: center;" />
+      </div>
+      <button id="joinRoomBtn" class="btn-secondary" type="button">참가하기</button>
+      <p id="onlineError" class="net-hint"></p>
+    </div>
+  </section>
+
+  <section id="lobby" class="screen">
+    <h1>대기실</h1>
+    <p class="subtitle">친구에게 방 코드를 알려 주세요</p>
+    <p class="label">방 코드</p>
+    <p id="roomCodeEl" class="room-code"></p>
+    <button id="copyLinkBtn" class="btn-secondary" type="button">초대 링크 복사</button>
+    <ul id="lobbyList" class="lobby-list"></ul>
+    <p id="lobbyStatus" class="net-hint"></p>
+    <button id="lobbyStartBtn" class="btn-primary" type="button" disabled>START</button>
+    <button id="lobbyLeaveBtn" class="btn-secondary" type="button">나가기</button>
   </section>
 
   <section id="playing" class="screen">
@@ -431,7 +541,7 @@
     <p id="playerName" class="player-name"></p>
     <p id="topic" class="topic"></p>
     <p id="roster" class="roster"></p>
-    <p class="status">주제에 맞는 단어를 말한 뒤 패스</p>
+    <p id="playStatus" class="status">주제에 맞는 단어를 말한 뒤 패스</p>
     <div id="bombWrap" class="bomb-wrap">
       <img class="bobomb-img" src="bobomb.png?v=2" alt="폭탄병" />
       <div id="fuse" class="fuse" aria-hidden="true">
@@ -455,6 +565,7 @@
     <button id="againBtn" class="btn-primary replay" type="button">다시 하기</button>
   </section>
 
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script>
     const TOPICS = [
       "거실에 있는 물건", "두 글자 단어", "냉장고 속 음식", "동물 이름",
@@ -480,6 +591,7 @@
     const screens = {
       rules: document.getElementById("rules"),
       idle: document.getElementById("idle"),
+      lobby: document.getElementById("lobby"),
       playing: document.getElementById("playing"),
       boom: document.getElementById("boom"),
       winner: document.getElementById("winner")
@@ -499,6 +611,14 @@
     const startBtn = document.getElementById("startBtn");
     const countBtns = document.getElementById("countBtns");
     const nameList = document.getElementById("nameList");
+    const passBtn = document.getElementById("passBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const playStatus = document.getElementById("playStatus");
+    const onlineError = document.getElementById("onlineError");
+    const lobbyList = document.getElementById("lobbyList");
+    const lobbyStatus = document.getElementById("lobbyStatus");
+    const lobbyStartBtn = document.getElementById("lobbyStartBtn");
+    const roomCodeEl = document.getElementById("roomCodeEl");
 
     let soundOn = true;
     let durationKey = "normal";
@@ -515,6 +635,17 @@
     let ended = false;
     let fuseH = 56;
     let fireworkTimer = 0;
+    let playMode = "local";
+    let netMode = false;
+    let isHost = false;
+    let myId = "";
+    let myName = "";
+    let roomCode = "";
+    let peer = null;
+    let hostConn = null;
+    let connections = [];
+    let lobbyMembers = [];
+    let playerIds = [];
 
     function loadSettings() {
       try {
@@ -535,11 +666,14 @@
     }
 
     function saveSettings() {
+      const names = collectNamesFromInputs();
+      const online = document.getElementById("onlineName")?.value;
+      if (online && !names[0]) names[0] = online;
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         soundOn,
         durationKey,
         playerCount,
-        names: collectNamesFromInputs()
+        names
       }));
     }
 
@@ -619,6 +753,13 @@
       return a;
     }
 
+    function shufflePlayersTogether() {
+      const zipped = players.map((name, i) => ({ name, id: playerIds[i] || "" }));
+      const mixed = shuffle(zipped);
+      players = mixed.map((z) => z.name);
+      playerIds = mixed.map((z) => z.id);
+    }
+
     function refillDeck() {
       deck = shuffle(TOPICS);
       if (lastTopic && deck.length > 1 && deck[deck.length - 1] === lastTopic) {
@@ -650,6 +791,361 @@
 
     function updateRoster() {
       rosterEl.textContent = "남은 사람: " + players.join(", ");
+    }
+
+    function setOnlineError(text) {
+      onlineError.textContent = text || "";
+    }
+
+    function isMyTurn() {
+      return !netMode || playerIds[currentIndex] === myId;
+    }
+
+    function updatePassEnabled() {
+      const mine = isMyTurn() && !ended;
+      passBtn.disabled = netMode && !mine;
+      passBtn.textContent = netMode && !mine ? "대기 중" : "패스";
+      playStatus.textContent = netMode && !mine
+        ? players[currentIndex] + " 차례입니다"
+        : "주제에 맞는 단어를 말한 뒤 패스";
+    }
+
+    function parseMsg(raw) {
+      if (typeof raw === "string") {
+        try { return JSON.parse(raw); } catch (_) { return null; }
+      }
+      return raw && typeof raw === "object" ? raw : null;
+    }
+
+    function sendToHost(msg) {
+      if (hostConn && hostConn.open) hostConn.send(msg);
+    }
+
+    function broadcast(msg) {
+      connections.forEach((conn) => {
+        if (conn.open) conn.send(msg);
+      });
+    }
+
+    function stopRoundClock() {
+      ended = true;
+      clearTimeout(tickTimer);
+      cancelAnimationFrame(rafId);
+      bombWrap.classList.remove("jitter");
+    }
+
+    function startAtmosphere() {
+      clearTimeout(tickTimer);
+      cancelAnimationFrame(rafId);
+      ended = false;
+      fuseH = 48 + Math.random() * 16;
+      fuseEl.style.setProperty("--fuse-h", fuseH + "px");
+      bombWrap.classList.add("jitter");
+      requestWake();
+      scheduleTicks();
+      const tick = () => {
+        if (ended || !screens.playing.classList.contains("active")) return;
+        fuseH += (Math.random() - 0.5) * 1.4;
+        if (fuseH < 42) fuseH = 42 + Math.random() * 8;
+        if (fuseH > 68) fuseH = 68 - Math.random() * 8;
+        fuseEl.style.setProperty("--fuse-h", fuseH + "px");
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function randomCode() {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let s = "";
+      for (let i = 0; i < 4; i++) s += chars[Math.floor(Math.random() * chars.length)];
+      return s;
+    }
+
+    function inviteUrl() {
+      const base = location.origin + location.pathname.replace(/index\.html$/i, "");
+      return base + "#" + roomCode;
+    }
+
+    function renderLobby() {
+      roomCodeEl.textContent = roomCode;
+      lobbyList.innerHTML = "";
+      lobbyMembers.forEach((m, i) => {
+        const li = document.createElement("li");
+        li.textContent = m.name + (i === 0 ? " (방장)" : "");
+        lobbyList.appendChild(li);
+      });
+      lobbyStartBtn.disabled = !(isHost && lobbyMembers.length >= 2);
+      lobbyStartBtn.classList.toggle("hidden", !isHost);
+      lobbyStatus.textContent = isHost
+        ? (lobbyMembers.length < 2 ? "2명 이상이면 시작할 수 있습니다" : "준비되면 START를 누르세요")
+        : "방장이 시작하기를 기다리는 중";
+      nextBtn.disabled = netMode && !isHost;
+    }
+
+    function lobbyPayload() {
+      return {
+        type: "lobby",
+        code: roomCode,
+        members: lobbyMembers.map((m) => ({ id: m.id, name: m.name }))
+      };
+    }
+
+    function playingPayload() {
+      return {
+        type: "playing",
+        players: players.slice(),
+        playerIds: playerIds.slice(),
+        currentIndex,
+        topic: topicEl.textContent
+      };
+    }
+
+    function applyPlaying(msg) {
+      const alreadyPlaying = screens.playing.classList.contains("active");
+      const sameTopic = topicEl.textContent === msg.topic;
+      players = msg.players.slice();
+      playerIds = msg.playerIds.slice();
+      currentIndex = msg.currentIndex;
+      showCurrentPlayer();
+      updateRoster();
+      if (alreadyPlaying && sameTopic) {
+        updatePassEnabled();
+        return;
+      }
+      setTopic(msg.topic);
+      show("playing");
+      startAtmosphere();
+      updatePassEnabled();
+    }
+
+    function applyBoom(msg) {
+      stopRoundClock();
+      playBoom();
+      if (navigator.vibrate) navigator.vibrate([180, 80, 220]);
+      document.body.classList.remove("shake");
+      void document.body.offsetWidth;
+      document.body.classList.add("shake");
+      spawnParticles();
+      players = msg.players.slice();
+      playerIds = msg.playerIds ? msg.playerIds.slice() : playerIds;
+      loserEl.textContent = msg.loser + " 명단에서 빠짐";
+      remainEl.textContent = "남은 사람: " + players.join(", ");
+      show("boom");
+      nextBtn.disabled = netMode && !isHost;
+      nextBtn.textContent = netMode && !isHost ? "대기 중" : "다음 게임";
+      releaseWake();
+      setTimeout(() => document.body.classList.remove("shake"), 800);
+    }
+
+    function applyWinner(msg) {
+      stopRoundClock();
+      playBoom();
+      if (navigator.vibrate) navigator.vibrate([180, 80, 220]);
+      document.body.classList.remove("shake");
+      void document.body.offsetWidth;
+      document.body.classList.add("shake");
+      spawnParticles();
+      winnerNameEl.textContent = victoryText(msg.name);
+      show("winner");
+      startFireworks();
+      releaseWake();
+      setTimeout(() => document.body.classList.remove("shake"), 800);
+    }
+
+    function handleHostMessage(raw) {
+      const msg = parseMsg(raw);
+      if (!msg) return;
+      if (msg.type === "lobby") {
+        roomCode = msg.code;
+        lobbyMembers = msg.members;
+        stopRoundClock();
+        stopFireworks();
+        particlesEl.innerHTML = "";
+        show("lobby");
+        renderLobby();
+      } else if (msg.type === "playing") {
+        applyPlaying(msg);
+      } else if (msg.type === "boom") {
+        applyBoom(msg);
+      } else if (msg.type === "winner") {
+        applyWinner(msg);
+      } else if (msg.type === "error") {
+        setOnlineError(msg.text);
+      } else if (msg.type === "kicked") {
+        leaveRoom();
+        setOnlineError("방에서 나갔습니다");
+        show("idle");
+      }
+    }
+
+    function handleGuestMessage(conn, raw) {
+      const msg = parseMsg(raw);
+      if (!msg) return;
+      if (msg.type === "join") {
+        const name = String(msg.name || "").trim();
+        if (!name) return;
+        if (lobbyMembers.length >= MAX_PLAYERS) {
+          conn.send({ type: "error", text: "방이 가득 찼습니다" });
+          return;
+        }
+        if (lobbyMembers.some((m) => m.name === name)) {
+          conn.send({ type: "error", text: "같은 이름이 이미 있습니다" });
+          return;
+        }
+        const existing = lobbyMembers.find((m) => m.id === conn.peer);
+        if (existing) existing.name = name;
+        else lobbyMembers.push({ id: conn.peer, name, conn });
+        renderLobby();
+        broadcast(lobbyPayload());
+      } else if (msg.type === "pass") {
+        if (!screens.playing.classList.contains("active") || ended) return;
+        if (playerIds[currentIndex] !== conn.peer) return;
+        passTurnLocal();
+      } else if (msg.type === "next") {
+        if (screens.boom.classList.contains("active")) startRound();
+      } else if (msg.type === "again") {
+        returnToLobby();
+      }
+    }
+
+    function wireConnection(conn) {
+      conn.on("data", (raw) => handleGuestMessage(conn, raw));
+      conn.on("close", () => {
+        connections = connections.filter((c) => c !== conn);
+        lobbyMembers = lobbyMembers.filter((m) => m.id !== conn.peer);
+        if (netMode && isHost && screens.lobby.classList.contains("active")) {
+          renderLobby();
+          broadcast(lobbyPayload());
+        }
+      });
+    }
+
+    function destroyPeer() {
+      connections.forEach((c) => { try { c.close(); } catch (_) { /* ignore */ } });
+      connections = [];
+      if (hostConn) { try { hostConn.close(); } catch (_) { /* ignore */ } }
+      hostConn = null;
+      if (peer) { try { peer.destroy(); } catch (_) { /* ignore */ } }
+      peer = null;
+    }
+
+    function leaveRoom() {
+      stopRoundClock();
+      stopFireworks();
+      destroyPeer();
+      netMode = false;
+      isHost = false;
+      lobbyMembers = [];
+      playerIds = [];
+      roomCode = "";
+      history.replaceState(null, "", location.pathname + location.search);
+      show("idle");
+    }
+
+    function returnToLobby() {
+      stopRoundClock();
+      stopFireworks();
+      particlesEl.innerHTML = "";
+      nextBtn.textContent = "다음 게임";
+      show("lobby");
+      renderLobby();
+      if (isHost) broadcast(lobbyPayload());
+    }
+
+    function createRoom() {
+      myName = document.getElementById("onlineName").value.trim();
+      if (!myName) {
+        setOnlineError("이름을 적어 주세요");
+        return;
+      }
+      setOnlineError("");
+      if (typeof Peer === "undefined") {
+        setOnlineError("연결 라이브러리를 불러오지 못했습니다. 인터넷을 확인해 주세요");
+        return;
+      }
+      destroyPeer();
+      roomCode = randomCode();
+      netMode = true;
+      isHost = true;
+      peer = new Peer("bombpass-" + roomCode);
+      peer.on("open", (id) => {
+        myId = id;
+        lobbyMembers = [{ id: myId, name: myName, conn: null }];
+        show("lobby");
+        renderLobby();
+      });
+      peer.on("connection", (conn) => {
+        connections.push(conn);
+        wireConnection(conn);
+        conn.on("open", () => conn.send(lobbyPayload()));
+      });
+      peer.on("error", (err) => {
+        if (err && err.type === "unavailable-id") {
+          setTimeout(createRoom, 0);
+          return;
+        }
+        setOnlineError("방을 만들지 못했습니다. 다시 시도해 주세요");
+        destroyPeer();
+        netMode = false;
+        isHost = false;
+        show("idle");
+      });
+    }
+
+    function joinRoom() {
+      myName = document.getElementById("onlineName").value.trim();
+      const code = document.getElementById("joinCode").value.trim().toUpperCase();
+      if (!myName) {
+        setOnlineError("이름을 적어 주세요");
+        return;
+      }
+      if (!/^[A-Z0-9]{4}$/.test(code)) {
+        setOnlineError("방 코드 4자리를 입력해 주세요");
+        return;
+      }
+      setOnlineError("연결하는 중...");
+      if (typeof Peer === "undefined") {
+        setOnlineError("연결 라이브러리를 불러오지 못했습니다. 인터넷을 확인해 주세요");
+        return;
+      }
+      destroyPeer();
+      roomCode = code;
+      netMode = true;
+      isHost = false;
+      peer = new Peer();
+      peer.on("open", (id) => {
+        myId = id;
+        hostConn = peer.connect("bombpass-" + code, { reliable: true });
+        hostConn.on("open", () => {
+          setOnlineError("");
+          hostConn.send({ type: "join", name: myName });
+        });
+        hostConn.on("data", handleHostMessage);
+        hostConn.on("close", () => {
+          if (netMode) {
+            leaveRoom();
+            setOnlineError("방 연결이 끊어졌습니다");
+          }
+        });
+      });
+      peer.on("error", () => {
+        setOnlineError("방을 찾지 못했습니다. 코드를 확인해 주세요");
+        destroyPeer();
+        netMode = false;
+        show("idle");
+      });
+    }
+
+    function setPlayMode(mode) {
+      playMode = mode;
+      document.querySelectorAll(".modes button").forEach((btn) => {
+        btn.classList.toggle("selected", btn.dataset.play === mode);
+      });
+      document.getElementById("localPanel").classList.toggle("hidden", mode !== "local");
+      document.getElementById("onlinePanel").classList.toggle("hidden", mode !== "online");
+      document.getElementById("idleSubtitle").textContent = mode === "online"
+        ? "방을 만들거나 코드로 참가하세요"
+        : "인원과 이름을 정한 뒤 시작하세요";
     }
 
     function subjectParticle(name) {
@@ -823,29 +1319,49 @@
       spawnParticles();
       const out = players[currentIndex];
       players = players.filter((_, i) => i !== currentIndex);
+      playerIds = playerIds.filter((_, i) => i !== currentIndex);
       if (players.length === 1) {
         winnerNameEl.textContent = victoryText(players[0]);
         show("winner");
         startFireworks();
+        if (netMode && isHost) broadcast({ type: "winner", name: players[0] });
       } else {
         loserEl.textContent = out + " 명단에서 빠짐";
         remainEl.textContent = "남은 사람: " + players.join(", ");
         show("boom");
+        nextBtn.disabled = netMode && !isHost;
+        nextBtn.textContent = netMode && !isHost ? "대기 중" : "다음 게임";
+        if (netMode && isHost) {
+          broadcast({ type: "boom", loser: out, players: players.slice(), playerIds: playerIds.slice() });
+        }
       }
       releaseWake();
       setTimeout(() => document.body.classList.remove("shake"), 800);
     }
 
-    function passTurn() {
+    function passTurnLocal() {
       if (ended) return;
       currentIndex = (currentIndex + 1) % players.length;
       showCurrentPlayer();
+      updatePassEnabled();
+      if (netMode && isHost) broadcast(playingPayload());
+    }
+
+    function passTurn() {
+      if (ended) return;
+      if (netMode && !isMyTurn()) return;
+      if (netMode && !isHost) {
+        sendToHost({ type: "pass" });
+        return;
+      }
+      passTurnLocal();
     }
 
     function startRound() {
+      if (netMode && !isHost) return;
       if (players.length < 2) return;
       ended = false;
-      players = shuffle(players);
+      shufflePlayersTogether();
       currentIndex = 0;
       ensureAudio();
       const [minS, maxS] = RANGES[durationKey];
@@ -857,6 +1373,10 @@
       fuseEl.style.setProperty("--fuse-h", fuseH + "px");
       bombWrap.classList.add("jitter");
       show("playing");
+      updatePassEnabled();
+      nextBtn.disabled = netMode && !isHost;
+      nextBtn.textContent = "다음 게임";
+      if (netMode && isHost) broadcast(playingPayload());
       requestWake();
       const start = performance.now();
       scheduleTicks();
@@ -879,25 +1399,74 @@
     function startMatch() {
       const names = currentNames();
       if (names.length !== playerCount || names.some((n) => !n)) return;
+      netMode = false;
       players = names.slice();
+      playerIds = names.map(() => "");
+      startRound();
+    }
+
+    function startOnlineMatch() {
+      if (!isHost || lobbyMembers.length < 2) return;
+      players = lobbyMembers.map((m) => m.name);
+      playerIds = lobbyMembers.map((m) => m.id);
       startRound();
     }
 
     function goIdle() {
-      ended = true;
-      clearTimeout(tickTimer);
-      cancelAnimationFrame(rafId);
-      bombWrap.classList.remove("jitter");
+      stopRoundClock();
       particlesEl.innerHTML = "";
       stopFireworks();
+      nextBtn.textContent = "다음 게임";
+      nextBtn.disabled = false;
       show("idle");
     }
 
     document.getElementById("rulesBtn").addEventListener("click", () => show("idle"));
     startBtn.addEventListener("click", startMatch);
-    document.getElementById("passBtn").addEventListener("click", passTurn);
-    document.getElementById("nextBtn").addEventListener("click", startRound);
-    document.getElementById("againBtn").addEventListener("click", goIdle);
+    passBtn.addEventListener("click", passTurn);
+    nextBtn.addEventListener("click", () => {
+      if (netMode && !isHost) {
+        sendToHost({ type: "next" });
+        return;
+      }
+      startRound();
+    });
+    document.getElementById("againBtn").addEventListener("click", () => {
+      if (netMode) {
+        if (isHost) returnToLobby();
+        else sendToHost({ type: "again" });
+        return;
+      }
+      goIdle();
+    });
+
+    document.getElementById("createRoomBtn").addEventListener("click", createRoom);
+    document.getElementById("joinRoomBtn").addEventListener("click", joinRoom);
+    document.getElementById("lobbyStartBtn").addEventListener("click", startOnlineMatch);
+    document.getElementById("lobbyLeaveBtn").addEventListener("click", () => {
+      leaveRoom();
+      setPlayMode("online");
+    });
+    document.getElementById("copyLinkBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(inviteUrl());
+        lobbyStatus.textContent = "초대 링크를 복사했습니다";
+      } catch (_) {
+        lobbyStatus.textContent = inviteUrl();
+      }
+    });
+
+    document.querySelectorAll(".modes button").forEach((btn) => {
+      btn.addEventListener("click", () => setPlayMode(btn.dataset.play));
+    });
+
+    document.getElementById("onlineName").addEventListener("input", () => {
+      savedNames[0] = document.getElementById("onlineName").value;
+      saveSettings();
+    });
+    document.getElementById("joinCode").addEventListener("input", (e) => {
+      e.target.value = e.target.value.toUpperCase();
+    });
 
     soundBtn.addEventListener("click", () => {
       soundOn = !soundOn;
@@ -925,6 +1494,13 @@
     renderNameInputs();
     applySettingsUI();
     refillDeck();
+    if (savedNames[0]) document.getElementById("onlineName").value = savedNames[0];
+    const hash = location.hash.replace("#", "").trim().toUpperCase();
+    if (/^[A-Z0-9]{4}$/.test(hash)) {
+      setPlayMode("online");
+      document.getElementById("joinCode").value = hash;
+      show("idle");
+    }
   </script>
 </body>
 </html>
