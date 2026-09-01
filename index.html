@@ -532,6 +532,12 @@
     <p id="roomCodeEl" class="room-code"></p>
     <button id="copyLinkBtn" class="btn-secondary" type="button">초대 링크 복사</button>
     <ul id="lobbyList" class="lobby-list"></ul>
+    <p class="label">시간 범위</p>
+    <div class="duration" role="group" aria-label="대기실 시간 범위">
+      <button type="button" data-range="short">짧게 15–25초</button>
+      <button type="button" data-range="normal">보통 20–40초</button>
+      <button type="button" data-range="long">길게 30–50초</button>
+    </div>
     <p id="lobbyStatus" class="net-hint"></p>
     <button id="lobbyStartBtn" class="btn-primary" type="button" disabled>START</button>
     <button id="lobbyLeaveBtn" class="btn-secondary" type="button">나가기</button>
@@ -904,6 +910,7 @@
         type: "lobby",
         code: roomCode,
         hostId: myId,
+        durationKey,
         members: lobbyMembers.map((m) => ({ id: m.id, name: m.name }))
       };
     }
@@ -979,6 +986,10 @@
         hostId = msg.hostId || msg.from;
         roomCode = msg.code;
         lobbyMembers = msg.members;
+        if (msg.durationKey && RANGES[msg.durationKey]) {
+          durationKey = msg.durationKey;
+          applySettingsUI();
+        }
         clearTimeout(joinWaitTimer);
         joinWaitTimer = 0;
         setOnlineError("");
@@ -1019,6 +1030,13 @@
         lobbyMembers = lobbyMembers.filter((m) => m.id !== from);
         if (screens.lobby.classList.contains("active")) {
           renderLobby();
+          broadcast(lobbyPayload());
+        }
+      } else if (msg.type === "setDuration") {
+        if (msg.durationKey && RANGES[msg.durationKey]) {
+          durationKey = msg.durationKey;
+          applySettingsUI();
+          saveSettings();
           broadcast(lobbyPayload());
         }
       } else if (msg.type === "pass") {
@@ -1546,9 +1564,15 @@
 
     document.querySelectorAll(".duration button").forEach((btn) => {
       btn.addEventListener("click", () => {
-        durationKey = btn.dataset.range;
+        const key = btn.dataset.range;
+        if (!RANGES[key]) return;
+        durationKey = key;
         applySettingsUI();
         saveSettings();
+        if (netMode && screens.lobby.classList.contains("active")) {
+          if (isHost) broadcast(lobbyPayload());
+          else sendToHost({ type: "setDuration", durationKey: key });
+        }
       });
     });
 
