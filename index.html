@@ -104,7 +104,7 @@
       margin-bottom: 8px;
     }
 
-    .duration, .counts {
+    .duration, .counts, .packs {
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
@@ -112,7 +112,7 @@
       margin-bottom: 16px;
     }
 
-    .duration button, .counts button {
+    .duration button, .counts button, .packs button {
       min-height: 44px;
       min-width: 44px;
       padding: 8px 12px;
@@ -125,7 +125,7 @@
       cursor: pointer;
     }
 
-    .duration button.selected, .counts button.selected {
+    .duration button.selected, .counts button.selected, .packs button.selected {
       border-color: var(--gold);
       background: rgba(255, 186, 8, 0.18);
     }
@@ -310,12 +310,26 @@
       font-size: 1rem;
     }
 
+    .spec-badge {
+      display: none;
+      margin-bottom: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(255, 186, 8, 0.2);
+      color: var(--gold);
+      font-weight: 800;
+      font-size: 0.95rem;
+    }
+
+    .spec-badge.on { display: inline-block; }
+
     .roster {
       font-size: 0.95rem;
       opacity: 0.75;
       margin-bottom: 10px;
       text-align: center;
-      max-width: 22ch;
+      max-width: min(92vw, 28rem);
+      line-height: 1.45;
     }
 
     .winner-name {
@@ -479,9 +493,10 @@
       <li>인원과 이름을 정한 뒤 시작합니다. 순서는 매번 무작위로 정해집니다.</li>
       <li>한 게임이 끝날 때까지 주제는 바뀌지 않습니다.</li>
       <li>자기 차례에 주제에 맞는 단어를 말하고, 물건을 넘긴 뒤 <strong>패스</strong>를 누릅니다.</li>
-      <li>언제 터질지는 화면에 보이지 않습니다. 터진 사람은 명단에서 빠지고, 남은 사람끼리 다음 게임을 합니다.</li>
+      <li>언제 터질지는 화면에 보이지 않습니다. 터진 사람은 명단에서 빠지고 관전하며, 남은 사람끼리 다음 게임을 합니다.</li>
       <li>마지막 게임에서 끝까지 폭탄이 터지지 않은 사람의 이름이 화면 가운데에 나옵니다.</li>
       <li>온라인에서는 방 코드를 공유해 각자 휴대폰으로 참가하고, 자기 차례에만 패스를 누릅니다.</li>
+      <li>주제 묶음을 고르면 그 묶음 안에서만 주제가 나옵니다.</li>
     </ol>
     <button id="rulesBtn" class="btn-primary" type="button">확인</button>
   </section>
@@ -500,6 +515,15 @@
       <button type="button" data-range="short">짧게 15–25초</button>
       <button type="button" data-range="normal" class="selected">보통 20–40초</button>
       <button type="button" data-range="long">길게 30–50초</button>
+    </div>
+
+    <p class="label">주제 묶음</p>
+    <div class="packs" role="group" aria-label="주제 묶음">
+      <button type="button" data-pack="all" class="selected">전체</button>
+      <button type="button" data-pack="home">집 안</button>
+      <button type="button" data-pack="food">음식</button>
+      <button type="button" data-pack="words">글자·이름</button>
+      <button type="button" data-pack="culture">문화</button>
     </div>
 
     <div id="localPanel">
@@ -538,13 +562,22 @@
       <button type="button" data-range="normal">보통 20–40초</button>
       <button type="button" data-range="long">길게 30–50초</button>
     </div>
+    <p class="label">주제 묶음</p>
+    <div class="packs" role="group" aria-label="대기실 주제 묶음">
+      <button type="button" data-pack="all">전체</button>
+      <button type="button" data-pack="home">집 안</button>
+      <button type="button" data-pack="food">음식</button>
+      <button type="button" data-pack="words">글자·이름</button>
+      <button type="button" data-pack="culture">문화</button>
+    </div>
     <p id="lobbyStatus" class="net-hint"></p>
     <button id="lobbyStartBtn" class="btn-primary" type="button" disabled>START</button>
     <button id="lobbyLeaveBtn" class="btn-secondary" type="button">나가기</button>
   </section>
 
   <section id="playing" class="screen">
-    <p class="turn-label">지금 차례</p>
+    <p class="spec-badge" id="specBadge">관전 중</p>
+    <p class="turn-label" id="turnLabel">지금 차례</p>
     <p id="playerName" class="player-name"></p>
     <p id="topic" class="topic"></p>
     <p id="roster" class="roster"></p>
@@ -585,6 +618,23 @@
       "주말에 하는 일", "나무로 만든 물건"
     ];
 
+    const PACKS = {
+      all: TOPICS,
+      home: [
+        "거실에 있는 물건", "가전제품", "주방 용품", "욕실에 있는 물건", "학용품",
+        "나무로 만든 물건", "플라스틱 물건", "둥근 물건", "빨간색 물건", "소리 나는 물건", "여름에 쓰는 물건"
+      ],
+      food: [
+        "냉장고 속 음식", "마트에서 파는 것", "과자/디저트", "과일/채소", "차가운 것", "뜨거운 것"
+      ],
+      words: [
+        "두 글자 단어", "세 글자 단어", "네 글자 단어", "동물 이름", "나라 이름", "직업 종류"
+      ],
+      culture: [
+        "책 종류", "탈것(교통수단)", "운동 종목", "노래 제목", "옷/패션 잡화", "영화/애니메이션", "주말에 하는 일"
+      ]
+    };
+
     const RANGES = {
       short: [15, 25],
       normal: [20, 40],
@@ -613,6 +663,7 @@
     const loserEl = document.getElementById("loser");
     const remainEl = document.getElementById("remain");
     const rosterEl = document.getElementById("roster");
+    const specBadge = document.getElementById("specBadge");
     const winnerNameEl = document.getElementById("winnerName");
     const fireworksEl = document.getElementById("fireworks");
     const fuseEl = document.getElementById("fuse");
@@ -633,6 +684,7 @@
 
     let soundOn = true;
     let durationKey = "normal";
+    let packKey = "all";
     let playerCount = 4;
     let savedNames = [];
     let players = [];
@@ -657,6 +709,8 @@
     let hostId = "";
     let lobbyMembers = [];
     let playerIds = [];
+    let spectators = [];
+    let spectatorIds = [];
     let joinWaitTimer = 0;
 
     function loadSettings() {
@@ -666,6 +720,7 @@
         const data = JSON.parse(raw);
         if (typeof data.soundOn === "boolean") soundOn = data.soundOn;
         if (data.durationKey && RANGES[data.durationKey]) durationKey = data.durationKey;
+        if (data.packKey && PACKS[data.packKey]) packKey = data.packKey;
         if (Number.isInteger(data.playerCount) && data.playerCount >= MIN_PLAYERS && data.playerCount <= MAX_PLAYERS) {
           playerCount = data.playerCount;
         }
@@ -684,6 +739,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         soundOn,
         durationKey,
+        packKey,
         playerCount,
         names
       }));
@@ -694,6 +750,9 @@
       soundBtn.setAttribute("aria-pressed", String(soundOn));
       document.querySelectorAll(".duration button").forEach((btn) => {
         btn.classList.toggle("selected", btn.dataset.range === durationKey);
+      });
+      document.querySelectorAll(".packs button").forEach((btn) => {
+        btn.classList.toggle("selected", btn.dataset.pack === packKey);
       });
       countBtns.querySelectorAll("button").forEach((btn) => {
         btn.classList.toggle("selected", Number(btn.dataset.count) === playerCount);
@@ -773,11 +832,25 @@
     }
 
     function refillDeck() {
-      deck = shuffle(TOPICS);
+      const topics = PACKS[packKey] || PACKS.all;
+      deck = shuffle(topics);
       if (lastTopic && deck.length > 1 && deck[deck.length - 1] === lastTopic) {
         const swapWith = Math.floor(Math.random() * (deck.length - 1));
         [deck[swapWith], deck[deck.length - 1]] = [deck[deck.length - 1], deck[swapWith]];
       }
+    }
+
+    function applyPack(key) {
+      if (!PACKS[key]) return false;
+      const changed = packKey !== key;
+      packKey = key;
+      if (changed) {
+        lastTopic = null;
+        refillDeck();
+      }
+      applySettingsUI();
+      saveSettings();
+      return true;
     }
 
     function drawTopic() {
@@ -801,8 +874,22 @@
       playerNameEl.classList.add("pop");
     }
 
+    function remainLine() {
+      const remain = "남은 사람: " + players.join(", ");
+      if (!spectators.length) return remain;
+      return remain + " · 관전: " + spectators.join(", ");
+    }
+
     function updateRoster() {
-      rosterEl.textContent = "남은 사람: " + players.join(", ");
+      rosterEl.textContent = remainLine();
+    }
+
+    function amSpectating() {
+      return netMode && playerIds.length > 0 && !playerIds.includes(myId);
+    }
+
+    function updateSpectatorUI() {
+      specBadge.classList.toggle("on", amSpectating());
     }
 
     function setOnlineError(text) {
@@ -814,6 +901,13 @@
     }
 
     function updatePassEnabled() {
+      updateSpectatorUI();
+      if (amSpectating()) {
+        passBtn.disabled = true;
+        passBtn.textContent = "관전 중";
+        playStatus.textContent = "탈락해서 관전 중입니다";
+        return;
+      }
       const mine = isMyTurn() && !ended;
       passBtn.disabled = netMode && !mine;
       passBtn.textContent = netMode && !mine ? "대기 중" : "패스";
@@ -911,6 +1005,7 @@
         code: roomCode,
         hostId: myId,
         durationKey,
+        packKey,
         members: lobbyMembers.map((m) => ({ id: m.id, name: m.name }))
       };
     }
@@ -921,6 +1016,8 @@
         hostId: myId,
         players: players.slice(),
         playerIds: playerIds.slice(),
+        spectators: spectators.slice(),
+        spectatorIds: spectatorIds.slice(),
         currentIndex,
         topic: topicEl.textContent
       };
@@ -931,6 +1028,8 @@
       const sameTopic = topicEl.textContent === msg.topic;
       players = msg.players.slice();
       playerIds = msg.playerIds.slice();
+      spectators = msg.spectators ? msg.spectators.slice() : [];
+      spectatorIds = msg.spectatorIds ? msg.spectatorIds.slice() : [];
       currentIndex = msg.currentIndex;
       showCurrentPlayer();
       updateRoster();
@@ -954,8 +1053,10 @@
       spawnParticles();
       players = msg.players.slice();
       playerIds = msg.playerIds ? msg.playerIds.slice() : playerIds;
-      loserEl.textContent = msg.loser + " 명단에서 빠짐";
-      remainEl.textContent = "남은 사람: " + players.join(", ");
+      spectators = msg.spectators ? msg.spectators.slice() : spectators;
+      spectatorIds = msg.spectatorIds ? msg.spectatorIds.slice() : spectatorIds;
+      loserEl.textContent = msg.loser + " 관전으로 빠짐";
+      remainEl.textContent = remainLine();
       show("boom");
       nextBtn.disabled = netMode && !isHost;
       nextBtn.textContent = netMode && !isHost ? "대기 중" : "다음 게임";
@@ -990,6 +1091,7 @@
           durationKey = msg.durationKey;
           applySettingsUI();
         }
+        if (msg.packKey && PACKS[msg.packKey]) applyPack(msg.packKey);
         clearTimeout(joinWaitTimer);
         joinWaitTimer = 0;
         setOnlineError("");
@@ -1039,6 +1141,8 @@
           saveSettings();
           broadcast(lobbyPayload());
         }
+      } else if (msg.type === "setPack") {
+        if (applyPack(msg.packKey)) broadcast(lobbyPayload());
       } else if (msg.type === "pass") {
         if (!screens.playing.classList.contains("active") || ended) return;
         if (playerIds[currentIndex] !== from) return;
@@ -1090,6 +1194,8 @@
       hostId = "";
       lobbyMembers = [];
       playerIds = [];
+      spectators = [];
+      spectatorIds = [];
       roomCode = "";
       history.replaceState(null, "", location.pathname + location.search);
       show("idle");
@@ -1218,6 +1324,8 @@
       stopFireworks();
       particlesEl.innerHTML = "";
       nextBtn.textContent = "다음 게임";
+      spectators = [];
+      spectatorIds = [];
       show("lobby");
       renderLobby();
       if (isHost) broadcast(lobbyPayload());
@@ -1405,21 +1513,33 @@
       document.body.classList.add("shake");
       spawnParticles();
       const out = players[currentIndex];
+      const outId = playerIds[currentIndex] || "";
       players = players.filter((_, i) => i !== currentIndex);
       playerIds = playerIds.filter((_, i) => i !== currentIndex);
+      if (out) {
+        spectators.push(out);
+        spectatorIds.push(outId);
+      }
       if (players.length === 1) {
         winnerNameEl.textContent = victoryText(players[0]);
         show("winner");
         startFireworks();
         if (netMode && isHost) broadcast({ type: "winner", name: players[0] });
       } else {
-        loserEl.textContent = out + " 명단에서 빠짐";
-        remainEl.textContent = "남은 사람: " + players.join(", ");
+        loserEl.textContent = out + " 관전으로 빠짐";
+        remainEl.textContent = remainLine();
         show("boom");
         nextBtn.disabled = netMode && !isHost;
         nextBtn.textContent = netMode && !isHost ? "대기 중" : "다음 게임";
         if (netMode && isHost) {
-          broadcast({ type: "boom", loser: out, players: players.slice(), playerIds: playerIds.slice() });
+          broadcast({
+            type: "boom",
+            loser: out,
+            players: players.slice(),
+            playerIds: playerIds.slice(),
+            spectators: spectators.slice(),
+            spectatorIds: spectatorIds.slice()
+          });
         }
       }
       releaseWake();
@@ -1489,6 +1609,9 @@
       netMode = false;
       players = names.slice();
       playerIds = names.map(() => "");
+      spectators = [];
+      spectatorIds = [];
+      refillDeck();
       startRound();
     }
 
@@ -1496,6 +1619,9 @@
       if (!isHost || lobbyMembers.length < 2) return;
       players = lobbyMembers.map((m) => m.name);
       playerIds = lobbyMembers.map((m) => m.id);
+      spectators = [];
+      spectatorIds = [];
+      refillDeck();
       startRound();
     }
 
@@ -1505,6 +1631,9 @@
       stopFireworks();
       nextBtn.textContent = "다음 게임";
       nextBtn.disabled = false;
+      spectators = [];
+      spectatorIds = [];
+      updateSpectatorUI();
       show("idle");
     }
 
@@ -1572,6 +1701,17 @@
         if (netMode && screens.lobby.classList.contains("active")) {
           if (isHost) broadcast(lobbyPayload());
           else sendToHost({ type: "setDuration", durationKey: key });
+        }
+      });
+    });
+
+    document.querySelectorAll(".packs button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.pack;
+        if (!applyPack(key)) return;
+        if (netMode && screens.lobby.classList.contains("active")) {
+          if (isHost) broadcast(lobbyPayload());
+          else sendToHost({ type: "setPack", packKey: key });
         }
       });
     });
